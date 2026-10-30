@@ -185,7 +185,7 @@ fn field(ui: &mut Ui, label: &str, help: &str, text: &mut String, id: &str) {
     let heading = ui.label(label).on_hover_text(help);
     ui.add(
         TextEdit::multiline(text)
-            .id(egui::Id::new(id))
+            .id(egui::Id::unique(id))
             .hint_text(help)
             .desired_rows(3)
             .desired_width(f32::INFINITY),
@@ -678,7 +678,7 @@ fn top_bar(f: &mut Frame<'_>, ui: &mut Ui) {
 
 fn project_picker(f: &mut Frame<'_>, ui: &mut Ui) {
     ui.separator();
-    ui.label("Project");
+    let heading = ui.label("Project");
     let selected = f.editor.core().selected_project();
     let names: Vec<String> = f
         .editor
@@ -694,7 +694,9 @@ fn project_picker(f: &mut Frame<'_>, ui: &mut Ui) {
             for (i, name) in names.iter().enumerate() {
                 ui.selectable_value(&mut choice, i, name);
             }
-        });
+        })
+        .response
+        .labelled_by(heading.id);
     if choice != selected {
         f.editor.dispatch(AppAction::SelectProject(choice));
     }

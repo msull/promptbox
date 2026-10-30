@@ -22,10 +22,14 @@ use std::sync::Arc;
 
 fn harness_with(clipboard: FakeClipboard, store: MemoryStore) -> Harness<'static, PromptBoxApp> {
     // Tall enough that the Settings window, including its Save button, is
-    // on screen for clicks.
+    // on screen for clicks. The symbol font is installed as the app does,
+    // since kittest panics on a glyph no installed font has.
     Harness::builder()
         .with_size(egui::vec2(900.0, 900.0))
-        .build_eframe(move |_cc| PromptBoxApp::with_services(Box::new(clipboard), Box::new(store)))
+        .build_eframe(move |cc| {
+            promptbox::ui::install_symbol_font(&cc.egui_ctx);
+            PromptBoxApp::with_services(Box::new(clipboard), Box::new(store))
+        })
 }
 fn harness() -> Harness<'static, PromptBoxApp> {
     harness_with(FakeClipboard::default(), MemoryStore::default())
@@ -637,7 +641,8 @@ fn a_long_error_keeps_the_top_bar_buttons_reachable() {
     use promptbox::core::AppAction;
     let mut harness = Harness::builder()
         .with_size(egui::vec2(300.0, 330.0))
-        .build_eframe(|_cc| {
+        .build_eframe(|cc| {
+            promptbox::ui::install_symbol_font(&cc.egui_ctx);
             PromptBoxApp::with_services(
                 Box::new(FakeClipboard::default()),
                 Box::new(MemoryStore::default()),

@@ -222,7 +222,7 @@ fn move_or_resize(ui: &mut egui::Ui) {
     ];
     let mut resizing = false;
     for (i, (zone, dir, cursor)) in grips.into_iter().enumerate() {
-        let r = ui.interact(zone, ui.id().with(("grip", i)), Sense::drag());
+        let r = ui.interact(zone, ui.scope_id().with(("grip", i)), Sense::drag());
         if r.hovered() || r.dragged() {
             ui.ctx().set_cursor_icon(cursor);
             resizing = true;
@@ -234,7 +234,7 @@ fn move_or_resize(ui: &mut egui::Ui) {
         }
     }
     if !resizing {
-        let r = ui.interact(full, ui.id().with("drag"), Sense::drag());
+        let r = ui.interact(full, ui.scope_id().with("drag"), Sense::drag());
         if r.drag_started() {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }

@@ -158,7 +158,7 @@ impl Editor {
             typist: Box::new(crate::adapters::typist::FakeTypist::default()),
             window_focused: true,
             stop_requested: false,
-            id: egui::Id::new("promptbox"),
+            id: egui::Id::unique("promptbox"),
             sink: None,
             host_api_key: None,
             embedded: false,

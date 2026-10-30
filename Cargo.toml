@@ -20,8 +20,10 @@ arboard = "3.6"
 cpal = "0.18"
 directories = "6"
 enigo = "0.6"
-eframe = "0.36"
-egui = "0.36"
+eframe = "0.37"
+# Symbols such as the settings cog come from egui's emoji fonts, which
+# 0.37 bundles only with this feature.
+egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }
 env_logger = "0.11"
 hound = "3.5"
 log = "0.4"
@@ -41,7 +43,7 @@ objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSGeom
 whisper-rs = { version = "0.16", features = ["log_backend", "metal"] }
 
 [dev-dependencies]
-egui_kittest = { version = "0.36", features = ["eframe"] }
+egui_kittest = { version = "0.37", features = ["eframe"] }
 tempfile = "3"
 
 [lints.rust]
