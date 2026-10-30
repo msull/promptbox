@@ -7,6 +7,10 @@
 //! (`caption` and `preview` draw the on-screen overlays).
 //! `src/main.rs` is a thin launcher.
 
+// Tests assert emptiness with `assert!` throughout; the rest of the
+// crate is held to the lint.
+#![cfg_attr(test, allow(clippy::assert_is_empty))]
+
 pub mod adapters;
 pub mod app;
 pub mod caption;

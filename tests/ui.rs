@@ -3,6 +3,8 @@
 //! labels. Core state transitions are covered in unit tests; these check the
 //! important flows are wired to widgets.
 
+#![allow(clippy::assert_is_empty)]
+
 use std::time::Duration;
 
 use egui::accesskit::Role;
