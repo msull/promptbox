@@ -79,23 +79,43 @@ fn draw_compact(f: &mut Frame<'_>, ui: &mut Ui) {
     if !f.voice.model_present() {
         egui::Panel::top(f.editor.id("top")).show(ui, |ui| model_download_row(f, ui));
     }
-    if strip_has_content(f) {
-        egui::Panel::bottom(f.editor.id("notifications"))
-            .exact_size(NOTIFICATION_STRIP_HEIGHT)
-            .resizable(false)
-            .show(ui, |ui| notification_strip(f, ui));
-    }
-    if ai_row_wanted(f) {
-        egui::Panel::bottom(f.editor.id("ai-row")).show(ui, |ui| ai_row(f, ui));
+    // Text in the AI box keeps its row: it must not vanish under the
+    // cursor when the last character is deleted.
+    if !f.editor.ai_instruction.is_empty() {
+        f.editor.show_ai_row = true;
     }
     let fill = ui.visuals().text_edit_bg_color();
     let boxed = |margin: egui::Margin| egui::Frame::new().fill(fill).inner_margin(margin);
+    // Outermost first: the row of controls is the bottom edge and never
+    // moves, so a toast or the AI row appearing takes its height from the
+    // prompt and not from under the pointer.
     egui::Panel::bottom(f.editor.id("compact-bar"))
         .show_separator_line(false)
         .frame(boxed(egui::Margin::symmetric(6, 4)))
         .show(ui, |ui| compact_bar(f, ui));
+    if ai_row_wanted(f) {
+        egui::Panel::bottom(f.editor.id("ai-row"))
+            .frame(boxed(egui::Margin::symmetric(6, 2)))
+            .show(ui, |ui| ai_row(f, ui));
+    }
+    if strip_has_content(f) {
+        egui::Panel::bottom(f.editor.id("notifications"))
+            .exact_size(NOTIFICATION_STRIP_HEIGHT)
+            .resizable(false)
+            .frame(boxed(egui::Margin::symmetric(6, 0)))
+            .show(ui, |ui| notification_strip(f, ui));
+    }
+    // The frame is the prompt's own, so it carries the focus ring the
+    // frameless field cannot; the stroke is always there, so focus does
+    // not move the text.
+    let focused = ui.memory(|m| m.has_focus(f.editor.id("prompt-editor")));
+    let ring = if focused {
+        ui.visuals().selection.stroke.color
+    } else {
+        fill
+    };
     egui::CentralPanel::default()
-        .frame(boxed(egui::Margin::symmetric(2, 2)))
+        .frame(boxed(egui::Margin::symmetric(6, 4)).stroke(egui::Stroke::new(1.0, ring)))
         .show(ui, |ui| editor(f, ui));
 }
 
@@ -104,24 +124,22 @@ fn strip_has_content(f: &Frame<'_>) -> bool {
     f.editor.core().pending_tool().is_some() || f.editor.core().toast().is_some()
 }
 
-/// Whether the compact layout draws the AI row: asked for from More, or
-/// in use (a dictated instruction being captured, a rewrite running, or
-/// text typed into it).
+/// Whether the compact layout draws the AI row: asked for from More (or
+/// latched on by text in it), or a dictated instruction is being
+/// captured. A rewrite in flight does not show it: Clean up runs one
+/// too, and the row of controls already has the spinner.
 fn ai_row_wanted(f: &Frame<'_>) -> bool {
-    f.editor.show_ai_row
-        || f.editor.core().instruction_capture().is_some()
-        || f.editor.core().ai_busy()
-        || !f.editor.ai_instruction.is_empty()
+    f.editor.show_ai_row || f.editor.core().instruction_capture().is_some()
 }
 
 /// The compact layout's one row: status, listen and CC, then Undo, Clear
 /// and Clean up, then More and Send. Wrapped, so a narrow host keeps
 /// every control reachable.
 fn compact_bar(f: &mut Frame<'_>, ui: &mut Ui) {
-    let narrow = ui.available_width() < COMPACT_WIDTH;
     ui.horizontal_wrapped(|ui| {
         status_indicator(f, ui);
-        listen_controls(f, ui, narrow);
+        // The row wraps, so the label is never shortened.
+        listen_controls(f, ui, false);
         captions_toggle(f, ui);
         ui.separator();
         if ui.button("Undo").on_hover_text("⌘Z").clicked() {
@@ -132,57 +150,64 @@ fn compact_bar(f: &mut Frame<'_>, ui: &mut Ui) {
         }
         clean_up_button(f, ui);
         let busy = f.editor.core().is_busy();
-        ui.menu_button("More", |ui| {
-            if ui
-                .add_enabled(f.editor.core().doc().can_redo(), egui::Button::new("Redo"))
-                .on_hover_text("⌘⇧Z")
-                .clicked()
-            {
-                f.editor.dispatch(AppAction::Redo);
-            }
-            if ui
-                .button("Delete sentence")
-                .on_hover_text("Remove the last sentence (⌘⌫). ⌘⇧⌫ removes the paragraph.")
-                .clicked()
-            {
-                f.editor.dispatch(AppAction::DeleteSentence);
-            }
-            if f.editor.can_save()
-                && ui
-                    .add_enabled(!busy, egui::Button::new("Save…"))
-                    .on_hover_text("Write the prompt to a file you pick; the prompt stays (⌘S)")
+        // Ids of their own: the widgets before these come and go (Dismiss,
+        // the spinner), and a menu whose id moved would close.
+        ui.push_id("more", |ui| {
+            ui.menu_button("More", |ui| {
+                if ui
+                    .add_enabled(f.editor.core().doc().can_redo(), egui::Button::new("Redo"))
+                    .on_hover_text("⌘⇧Z")
                     .clicked()
-            {
-                f.editor.dispatch(AppAction::SavePrompt);
-            }
-            if ui
-                .add_enabled(!busy, egui::Button::new("Copy"))
-                .on_hover_text("Copy without clearing (⌘⇧C)")
-                .clicked()
-            {
-                f.editor.dispatch(AppAction::CopyPrompt);
-            }
-            ui.separator();
-            let mut ai = f.editor.show_ai_row;
-            if ui
-                .checkbox(&mut ai, "Ask the AI")
-                .on_hover_text(
-                    "Show the row that sends an instruction, or /tool …, with the prompt",
-                )
-                .changed()
-            {
-                f.editor.show_ai_row = ai;
-            }
-            let mut commands = f.editor.show_commands;
-            if ui
-                .checkbox(&mut commands, "Commands")
-                .on_hover_text("Show the voice commands")
-                .changed()
-            {
-                f.editor.show_commands = commands;
-            }
+                {
+                    f.editor.dispatch(AppAction::Redo);
+                }
+                if ui
+                    .button("Delete sentence")
+                    .on_hover_text("Remove the last sentence (⌘⌫). ⌘⇧⌫ removes the paragraph.")
+                    .clicked()
+                {
+                    f.editor.dispatch(AppAction::DeleteSentence);
+                }
+                if f.editor.can_save()
+                    && ui
+                        .add_enabled(!busy, egui::Button::new("Save…"))
+                        .on_hover_text("Write the prompt to a file you pick; the prompt stays (⌘S)")
+                        .clicked()
+                {
+                    f.editor.dispatch(AppAction::SavePrompt);
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Copy"))
+                    .on_hover_text("Copy without clearing (⌘⇧C)")
+                    .clicked()
+                {
+                    f.editor.dispatch(AppAction::CopyPrompt);
+                }
+                ui.separator();
+                let mut ai = ai_row_wanted(f);
+                if ui
+                    .checkbox(&mut ai, "Ask the AI")
+                    .on_hover_text(
+                        "Show the row that sends an instruction, or /tool …, with the prompt",
+                    )
+                    .changed()
+                {
+                    f.editor.show_ai_row = ai;
+                    if !ai {
+                        f.editor.ai_instruction.clear();
+                    }
+                }
+                let mut commands = f.editor.show_commands;
+                if ui
+                    .checkbox(&mut commands, "Commands")
+                    .on_hover_text("Show the voice commands")
+                    .changed()
+                {
+                    f.editor.show_commands = commands;
+                }
+            });
         });
-        send_button(f, ui);
+        ui.push_id("send", |ui| send_button(f, ui));
     });
 }
 

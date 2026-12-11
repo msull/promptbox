@@ -235,7 +235,9 @@ impl Editor {
         self.embedded
     }
 
-    /// The compact layout, for a host short of height: the status, the
+    /// The compact layout, for an embedded editor in a host short of
+    /// height (it has no window chrome, so it is not for the standalone
+    /// window): the status, the
     /// listen button, CC, Undo, Clear, Clean up and Send share one row
     /// inside the prompt's frame, everything else is under More, the AI
     /// row shows only when asked for (or while it is in use), and the

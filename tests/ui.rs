@@ -824,11 +824,27 @@ fn compact_layout_is_the_prompt_and_one_row_with_the_rest_under_more() {
     harness.get_by_label("Copy");
     harness.get_by_label("Commands");
 
-    // Ask the AI brings the row back, and it stays.
+    // Ask the AI brings the row back, above the row of controls, which
+    // does not move.
+    let bar = harness.get_by_label("Undo").rect().center().y;
     harness.get_by_label("Ask the AI").click();
     harness.run_steps(3);
     assert!(harness.state().editor.show_ai_row);
-    harness.get_by_label("Ask");
+    let ask = harness.get_by_label("Ask").rect().center().y;
+    assert!(ask < bar, "the AI row is above the controls");
+    let after = harness.get_by_label("Undo").rect().center().y;
+    assert!((after - bar).abs() < 0.5, "the controls stayed put");
+
+    // Unticking it takes the row away again, with whatever was typed.
+    harness.state_mut().editor.ai_instruction = "half an instruction".into();
+    harness.run_steps(2);
+    harness.get_by_label("More").click();
+    harness.run_steps(2);
+    harness.get_by_label("Ask the AI").click();
+    harness.run_steps(3);
+    assert!(!harness.state().editor.show_ai_row);
+    assert!(harness.state().editor.ai_instruction.is_empty());
+    assert!(harness.query_by_label("Ask").is_none());
 }
 
 #[test]
@@ -874,6 +890,25 @@ fn compact_layout_shows_the_toast_strip_only_while_it_has_a_line() {
         with_toast < idle,
         "a toast takes a row from the prompt: {with_toast} against {idle}"
     );
+    harness.get_by_label("Copied");
+}
+
+#[test]
+fn compact_layout_keeps_the_controls_still_when_a_toast_shows() {
+    let mut harness = harness();
+    harness.state_mut().editor.set_embedded(true);
+    harness.state_mut().editor.set_compact(true);
+    harness.run_steps(2);
+    type_prompt(&mut harness, "Gone.");
+    let before = harness.get_by_label("Undo").rect();
+    // Clear raises a toast; Undo must still be where the pointer is.
+    harness.get_by_label("Clear").click();
+    harness.run_steps(3);
+    let after = harness.get_by_label("Undo").rect();
+    assert_eq!(before, after, "the row of controls did not move");
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().core().doc().committed(), "Gone.");
 }
 
 /// The id of whatever widget has focus, so a test can take it away.
