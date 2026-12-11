@@ -344,7 +344,7 @@ src/voice.rs             Voice: the process-wide recognizer, mic, backlog, demo,
 src/ports/sink.rs        PromptSink: where Send goes when a host embeds the editor
 src/ports/saver.rs       FileSaver: the save dialog behind Save…
 src/adapters/saver.rs    NativeSaver (rfd save panel + write) and FakeSaver
-src/ui.rs                egui drawing and input -> actions (edit diffing, shortcuts)
+src/ui.rs                egui drawing and input -> actions (edit diffing, shortcuts); the compact layout for a host short of height (`Editor::set_compact`)
 src/caption.rs           closed-caption overlay viewport (hold/fade timing, painting)
 tests/ui.rs              headless flows via egui_kittest with fake adapters
 tests/whisper.rs         real engine over a spike fixture (ignored by default)
