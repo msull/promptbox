@@ -779,6 +779,103 @@ fn embedded_editors_hide_the_window_chrome_and_take_shortcuts_only_when_focused(
     assert_eq!(harness.state().core().doc().committed(), "Still here.");
 }
 
+#[test]
+fn compact_layout_is_the_prompt_and_one_row_with_the_rest_under_more() {
+    let mut harness = harness();
+    harness.state_mut().editor.set_embedded(true);
+    harness.state_mut().editor.set_compact(true);
+    harness.run_steps(2);
+
+    // One row: status, listen, CC, Undo, Clear, Clean up, More, Send.
+    let row: Vec<f32> = [
+        "○ Idle",
+        "Start listening",
+        "CC",
+        "Undo",
+        "Clear",
+        "Clean up",
+        "More",
+        "Send →",
+    ]
+    .iter()
+    .map(|label| harness.get_by_label(label).rect().center().y)
+    .collect();
+    let (low, high) = row
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
+    assert!(high - low < 6.0, "the controls share a row: {row:?}");
+    // The row is under the prompt, in the same frame.
+    let prompt = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Prompt")
+        .rect();
+    assert!(prompt.bottom() <= low, "the row sits below the prompt");
+
+    // Everything else is under More, and the AI row is not drawn.
+    for hidden in ["Redo", "Delete sentence", "Copy", "Ask", "Commands"] {
+        assert!(
+            harness.query_by_label(hidden).is_none(),
+            "{hidden} is shown"
+        );
+    }
+    harness.get_by_label("More").click();
+    harness.run_steps(2);
+    harness.get_by_label("Redo");
+    harness.get_by_label("Delete sentence");
+    harness.get_by_label("Copy");
+    harness.get_by_label("Commands");
+
+    // Ask the AI brings the row back, and it stays.
+    harness.get_by_label("Ask the AI").click();
+    harness.run_steps(3);
+    assert!(harness.state().editor.show_ai_row);
+    harness.get_by_label("Ask");
+}
+
+#[test]
+fn compact_layout_keeps_the_buttons_working() {
+    let mut harness = harness();
+    harness.state_mut().editor.set_embedded(true);
+    harness.state_mut().editor.set_compact(true);
+    harness.run_steps(2);
+    type_prompt(&mut harness, "First. Second.");
+    harness.get_by_label("More").click();
+    harness.run_steps(2);
+    harness.get_by_label("Delete sentence").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().core().doc().committed(), "First.");
+    harness.get_by_label("Undo").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().core().doc().committed(), "First. Second.");
+    harness.get_by_label("Clear").click();
+    harness.run_steps(2);
+    assert_eq!(harness.state().core().doc().committed(), "");
+}
+
+#[test]
+fn compact_layout_shows_the_toast_strip_only_while_it_has_a_line() {
+    let mut harness = harness();
+    harness.state_mut().editor.set_embedded(true);
+    harness.state_mut().editor.set_compact(true);
+    harness.run_steps(2);
+    let idle = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Prompt")
+        .rect()
+        .height();
+    type_prompt(&mut harness, "Copy me.");
+    harness.get_by_label("More").click();
+    harness.run_steps(2);
+    harness.get_by_label("Copy").click();
+    harness.run_steps(3);
+    let with_toast = harness
+        .get_by_role_and_label(Role::MultilineTextInput, "Prompt")
+        .rect()
+        .height();
+    assert!(
+        with_toast < idle,
+        "a toast takes a row from the prompt: {with_toast} against {idle}"
+    );
+}
+
 /// The id of whatever widget has focus, so a test can take it away.
 fn harness_focus(harness: &Harness<'static, PromptBoxApp>) -> egui::Id {
     harness

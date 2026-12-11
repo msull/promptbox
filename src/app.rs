@@ -117,6 +117,11 @@ pub struct Editor {
     /// Drawn inside another app: no window chrome, no settings window,
     /// and shortcuts only while the editor has focus.
     embedded: bool,
+    /// One row of controls inside the prompt's own frame in place of the
+    /// top bar, the bottom bar, the AI row and the fixed toast strip.
+    compact: bool,
+    /// Whether the compact layout shows the AI instruction row.
+    pub show_ai_row: bool,
     /// Shows the save dialog and writes the file; `None` hides Save.
     saver: Option<Box<dyn FileSaver>>,
     /// Where the save dialog opens; the home directory when unset.
@@ -162,6 +167,8 @@ impl Editor {
             sink: None,
             host_api_key: None,
             embedded: false,
+            compact: false,
+            show_ai_row: false,
             saver: None,
             save_dir: None,
         };
@@ -226,6 +233,20 @@ impl Editor {
     #[must_use]
     pub fn is_embedded(&self) -> bool {
         self.embedded
+    }
+
+    /// The compact layout, for a host short of height: the status, the
+    /// listen button, CC, Undo, Clear, Clean up and Send share one row
+    /// inside the prompt's frame, everything else is under More, the AI
+    /// row shows only when asked for (or while it is in use), and the
+    /// toast strip takes a row only while it has something to say.
+    pub fn set_compact(&mut self, compact: bool) {
+        self.compact = compact;
+    }
+
+    #[must_use]
+    pub fn is_compact(&self) -> bool {
+        self.compact
     }
 
     /// Where tool manifests are read from; `reload_tools` reads them.

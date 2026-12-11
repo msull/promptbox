@@ -48,6 +48,13 @@ impl Frame<'_> {
 
 pub fn draw(f: &mut Frame<'_>, ui: &mut Ui) {
     handle_shortcuts(f, ui);
+    if f.editor.is_compact() {
+        draw_compact(f, ui);
+        commands_popup(f, ui);
+        settings_window(f, ui);
+        projects_window(f, ui);
+        return;
+    }
     egui::Panel::top(f.editor.id("top")).show(ui, |ui| top_bar(f, ui));
     // Outermost first: the notification strip sits below the buttons and
     // keeps its height whether or not a toast is showing, so nothing above
@@ -62,6 +69,121 @@ pub fn draw(f: &mut Frame<'_>, ui: &mut Ui) {
     commands_popup(f, ui);
     settings_window(f, ui);
     projects_window(f, ui);
+}
+
+/// The compact layout (`Editor::set_compact`): the prompt and one row of
+/// controls in a single frame. The model download row, the toast strip
+/// and the AI row each take a row only while they have something to
+/// show, so an idle editor is the prompt and one row.
+fn draw_compact(f: &mut Frame<'_>, ui: &mut Ui) {
+    if !f.voice.model_present() {
+        egui::Panel::top(f.editor.id("top")).show(ui, |ui| model_download_row(f, ui));
+    }
+    if strip_has_content(f) {
+        egui::Panel::bottom(f.editor.id("notifications"))
+            .exact_size(NOTIFICATION_STRIP_HEIGHT)
+            .resizable(false)
+            .show(ui, |ui| notification_strip(f, ui));
+    }
+    if ai_row_wanted(f) {
+        egui::Panel::bottom(f.editor.id("ai-row")).show(ui, |ui| ai_row(f, ui));
+    }
+    let fill = ui.visuals().text_edit_bg_color();
+    let boxed = |margin: egui::Margin| egui::Frame::new().fill(fill).inner_margin(margin);
+    egui::Panel::bottom(f.editor.id("compact-bar"))
+        .show_separator_line(false)
+        .frame(boxed(egui::Margin::symmetric(6, 4)))
+        .show(ui, |ui| compact_bar(f, ui));
+    egui::CentralPanel::default()
+        .frame(boxed(egui::Margin::symmetric(2, 2)))
+        .show(ui, |ui| editor(f, ui));
+}
+
+/// Whether the toast strip has a line to show.
+fn strip_has_content(f: &Frame<'_>) -> bool {
+    f.editor.core().pending_tool().is_some() || f.editor.core().toast().is_some()
+}
+
+/// Whether the compact layout draws the AI row: asked for from More, or
+/// in use (a dictated instruction being captured, a rewrite running, or
+/// text typed into it).
+fn ai_row_wanted(f: &Frame<'_>) -> bool {
+    f.editor.show_ai_row
+        || f.editor.core().instruction_capture().is_some()
+        || f.editor.core().ai_busy()
+        || !f.editor.ai_instruction.is_empty()
+}
+
+/// The compact layout's one row: status, listen and CC, then Undo, Clear
+/// and Clean up, then More and Send. Wrapped, so a narrow host keeps
+/// every control reachable.
+fn compact_bar(f: &mut Frame<'_>, ui: &mut Ui) {
+    let narrow = ui.available_width() < COMPACT_WIDTH;
+    ui.horizontal_wrapped(|ui| {
+        status_indicator(f, ui);
+        listen_controls(f, ui, narrow);
+        captions_toggle(f, ui);
+        ui.separator();
+        if ui.button("Undo").on_hover_text("⌘Z").clicked() {
+            f.editor.dispatch(AppAction::Undo);
+        }
+        if ui.button("Clear").on_hover_text("⌘⇧K").clicked() {
+            f.editor.dispatch(AppAction::ClearPrompt);
+        }
+        clean_up_button(f, ui);
+        let busy = f.editor.core().is_busy();
+        ui.menu_button("More", |ui| {
+            if ui
+                .add_enabled(f.editor.core().doc().can_redo(), egui::Button::new("Redo"))
+                .on_hover_text("⌘⇧Z")
+                .clicked()
+            {
+                f.editor.dispatch(AppAction::Redo);
+            }
+            if ui
+                .button("Delete sentence")
+                .on_hover_text("Remove the last sentence (⌘⌫). ⌘⇧⌫ removes the paragraph.")
+                .clicked()
+            {
+                f.editor.dispatch(AppAction::DeleteSentence);
+            }
+            if f.editor.can_save()
+                && ui
+                    .add_enabled(!busy, egui::Button::new("Save…"))
+                    .on_hover_text("Write the prompt to a file you pick; the prompt stays (⌘S)")
+                    .clicked()
+            {
+                f.editor.dispatch(AppAction::SavePrompt);
+            }
+            if ui
+                .add_enabled(!busy, egui::Button::new("Copy"))
+                .on_hover_text("Copy without clearing (⌘⇧C)")
+                .clicked()
+            {
+                f.editor.dispatch(AppAction::CopyPrompt);
+            }
+            ui.separator();
+            let mut ai = f.editor.show_ai_row;
+            if ui
+                .checkbox(&mut ai, "Ask the AI")
+                .on_hover_text(
+                    "Show the row that sends an instruction, or /tool …, with the prompt",
+                )
+                .changed()
+            {
+                f.editor.show_ai_row = ai;
+            }
+            let mut commands = f.editor.show_commands;
+            if ui
+                .checkbox(&mut commands, "Commands")
+                .on_hover_text("Show the voice commands")
+                .changed()
+            {
+                f.editor.show_commands = commands;
+            }
+        });
+        send_button(f, ui);
+    });
 }
 
 /// Editor for the project list. Everything is plain text, one entry per
@@ -733,15 +855,7 @@ fn window_controls(f: &mut Frame<'_>, ui: &mut Ui, compact: bool) {
             window.set_always_on_top(ui.ctx(), f.editor, pinned);
         }
     }
-    let mut captions = f.voice.captions_enabled();
-    if ui
-        .toggle_value(&mut captions, "CC")
-        .on_hover_text("Captions: show what you are saying at the bottom of the screen")
-        .changed()
-    {
-        f.voice.set_captions_enabled(captions);
-        f.editor.update_settings(|s| s.captions = captions);
-    }
+    captions_toggle(f, ui);
     if let Some(window) = f.window.as_deref_mut()
         && ui
             .button("Dock")
@@ -772,6 +886,18 @@ fn window_controls(f: &mut Frame<'_>, ui: &mut Ui, compact: bool) {
         }
     });
     listen_controls(f, ui, false);
+}
+
+fn captions_toggle(f: &mut Frame<'_>, ui: &mut Ui) {
+    let mut captions = f.voice.captions_enabled();
+    if ui
+        .toggle_value(&mut captions, "CC")
+        .on_hover_text("Captions: show what you are saying at the bottom of the screen")
+        .changed()
+    {
+        f.voice.set_captions_enabled(captions);
+        f.editor.update_settings(|s| s.captions = captions);
+    }
 }
 
 fn listen_controls(f: &mut Frame<'_>, ui: &mut Ui, compact: bool) {
@@ -927,21 +1053,7 @@ fn bottom_bar(f: &mut Frame<'_>, ui: &mut Ui) {
             f.editor.dispatch(AppAction::ClearPrompt);
         }
         let busy = f.editor.core().is_busy();
-        let ai_busy = f.editor.core().ai_busy();
-        if ui
-            .add_enabled(
-                !ai_busy && f.editor.ai_available(),
-                egui::Button::new("Clean up"),
-            )
-            .on_hover_text("AI: fix recognition errors and punctuation, remove filler (undoable)")
-            .clicked()
-        {
-            f.editor.dispatch(AppAction::AiCleanUp);
-        }
-        if ai_busy {
-            ui.spinner();
-            ui.label(RichText::new("AI is rewriting…").weak());
-        }
+        clean_up_button(f, ui);
         if f.editor.can_save()
             && ui
                 .add_enabled(!busy, egui::Button::new("Save…"))
@@ -957,17 +1069,7 @@ fn bottom_bar(f: &mut Frame<'_>, ui: &mut Ui) {
         {
             f.editor.dispatch(AppAction::CopyPrompt);
         }
-        let send_hint = match f.editor.core().delivery() {
-            crate::core::Delivery::Clipboard => "Copy to clipboard and clear (⌘Return)",
-            crate::core::Delivery::Host => "Send and clear (⌘Return)",
-        };
-        if ui
-            .add_enabled(!busy, egui::Button::new("Send →"))
-            .on_hover_text(send_hint)
-            .clicked()
-        {
-            f.editor.dispatch(AppAction::SendPrompt);
-        }
+        send_button(f, ui);
         if ui
             .selectable_label(f.editor.show_commands, "Commands")
             .on_hover_text("Show the voice commands")
@@ -978,7 +1080,42 @@ fn bottom_bar(f: &mut Frame<'_>, ui: &mut Ui) {
     });
 }
 
+/// Clean up, with the spinner and its line while the AI is at work.
+fn clean_up_button(f: &mut Frame<'_>, ui: &mut Ui) {
+    let ai_busy = f.editor.core().ai_busy();
+    if ui
+        .add_enabled(
+            !ai_busy && f.editor.ai_available(),
+            egui::Button::new("Clean up"),
+        )
+        .on_hover_text("AI: fix recognition errors and punctuation, remove filler (undoable)")
+        .clicked()
+    {
+        f.editor.dispatch(AppAction::AiCleanUp);
+    }
+    if ai_busy {
+        ui.spinner();
+        ui.label(RichText::new("AI is rewriting…").weak());
+    }
+}
+
+fn send_button(f: &mut Frame<'_>, ui: &mut Ui) {
+    let busy = f.editor.core().is_busy();
+    let send_hint = match f.editor.core().delivery() {
+        crate::core::Delivery::Clipboard => "Copy to clipboard and clear (⌘Return)",
+        crate::core::Delivery::Host => "Send and clear (⌘Return)",
+    };
+    if ui
+        .add_enabled(!busy, egui::Button::new("Send →"))
+        .on_hover_text(send_hint)
+        .clicked()
+    {
+        f.editor.dispatch(AppAction::SendPrompt);
+    }
+}
+
 fn editor(f: &mut Frame<'_>, ui: &mut Ui) {
+    let compact = f.editor.is_compact();
     let rendered = f.editor.core().doc().rendered();
     let provisional = f.editor.core().doc().provisional_range();
     let pending_command = f.editor.core().pending_command_range();
@@ -1047,13 +1184,18 @@ fn editor(f: &mut Frame<'_>, ui: &mut Ui) {
         .id_salt(f.editor.id("editor-scroll"))
         .auto_shrink(false)
         .show(ui, |ui| {
-            TextEdit::multiline(&mut text)
+            let mut edit = TextEdit::multiline(&mut text)
                 .id(editor_id)
                 .hint_text("Speak or type your prompt…")
                 .desired_width(f32::INFINITY)
                 .min_size(ui.available_size())
-                .layouter(&mut layouter)
-                .show(ui)
+                .layouter(&mut layouter);
+            if compact {
+                // The panel around it is the frame, shared with the row
+                // of controls; and a short host may show a single line.
+                edit = edit.frame(egui::Frame::NONE).desired_rows(1);
+            }
+            edit.show(ui)
         })
         .inner;
     // The field has no visible label (it would cost a row), only an
